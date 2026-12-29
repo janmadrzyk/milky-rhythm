@@ -1,0 +1,12 @@
+.gradle/
+.kotlin/
+.idea/
+.local/
+local.properties
+**/build/
+node_modules/
+/app/src/main/res/raw/who_wfa_*_2006_v1.csv
+*-debug.log
+google-services.json
+*.jks
+*.keystore

@@ -1,0 +1,38 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="192dp"
+    android:viewportWidth="192"
+    android:viewportHeight="192">
+
+    <!-- Rounded metal can, with a swivelling handle behind the neck. -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M53,86 C43,71 43,44 55,27 C64,14 78,10 96,10 C114,10 128,14 137,27 C149,44 149,71 139,86"
+        android:strokeColor="#561535"
+        android:strokeLineCap="round"
+        android:strokeWidth="8" />
+    <path
+        android:fillColor="#FDF2E3"
+        android:pathData="M69,49 H123 V65 C123,74 139,78 145,88 C148,93 150,98 150,105 V161 Q150,176 135,176 H57 Q42,176 42,161 V105 C42,98 44,93 47,88 C53,78 69,74 69,65 Z"
+        android:strokeColor="#561535"
+        android:strokeLineJoin="round"
+        android:strokeWidth="7" />
+    <path
+        android:fillColor="#F4B1C4"
+        android:pathData="M88,29 Q88,23 96,23 Q104,23 104,29 V33 H121 Q130,33 130,42 V48 Q130,56 122,56 H70 Q62,56 62,48 V42 Q62,33 71,33 H88 Z"
+        android:strokeColor="#561535"
+        android:strokeLineJoin="round"
+        android:strokeWidth="7" />
+    <path
+        android:fillColor="#F4B1C4"
+        android:pathData="M42,151 H150 V161 Q150,176 135,176 H57 Q42,176 42,161 Z"
+        android:strokeColor="#561535"
+        android:strokeLineJoin="round"
+        android:strokeWidth="7" />
+    <path
+        android:fillColor="#F4B1C4"
+        android:pathData="M96,96 C93,104 83,113 83,122 A13,13 0,1 0,109 122 C109,113 99,104 96,96 Z"
+        android:strokeColor="#561535"
+        android:strokeLineJoin="round"
+        android:strokeWidth="5" />
+</vector>

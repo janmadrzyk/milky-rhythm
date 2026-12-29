@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="mala_accent">#883C60</color>
+    <color name="mala_background">#FFF8FB</color>
+    <color name="mala_launcher_background">#F3CEDA</color>
+</resources>

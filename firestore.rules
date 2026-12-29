@@ -1,0 +1,190 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function journalPath(journalId) {
+      return /databases/$(database)/documents/journals/$(journalId);
+    }
+
+    function membershipPath(uid) {
+      return /databases/$(database)/documents/journalMembership/$(uid);
+    }
+
+    function invitePath(code) {
+      return /databases/$(database)/documents/journalInvites/$(code);
+    }
+
+    function isMember(journalId) {
+      return request.auth != null && request.auth.uid in get(journalPath(journalId)).data.members;
+    }
+
+    function validProfile(profile) {
+      return profile.childName is string
+        && profile.childName.size() > 0
+        && profile.childName.size() <= 60
+        && profile.birthDate is string
+        && profile.birthDate.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && profile.childSex in ['girl', 'boy']
+        && profile.birthWeightGrams is int
+        && profile.birthWeightGrams > 0;
+    }
+
+    function validCode(code) {
+      return code is string && code.matches('[0-9a-f]{32}');
+    }
+
+    function inviteIsLive(invite) {
+      return request.time < invite.createdAt + duration.value(1, 'd');
+    }
+
+    // A join only succeeds when all three documents change in the same commit.
+    function acceptsInvite(journalId, code) {
+      let uid = request.auth.uid;
+      let invite = get(invitePath(code)).data;
+      let members = get(journalPath(journalId)).data.members;
+      let enrollment = getAfter(membershipPath(uid)).data;
+      return validCode(code)
+        && !exists(membershipPath(uid))
+        && enrollment.journalId == journalId
+        && enrollment.inviteCode == code
+        && invite.journalId == journalId
+        && inviteIsLive(invite)
+        && !existsAfter(invitePath(code))
+        && members.size() == 1
+        && !(uid in members)
+        && getAfter(journalPath(journalId)).data.members == members.concat([uid]);
+    }
+
+    function validAmount(amount) {
+      return amount in ['small', 'medium', 'large', 'unspecified'];
+    }
+
+    function entryFields(type) {
+      return ['type', 'eventDate', 'eventTime'].concat(
+        type == 'diaper' ? ['pee', 'poo', 'emptyDiaper'] :
+        type == 'breastfeeding' ? ['leftMinutes', 'rightMinutes', 'weightDifferenceGrams', 'note'] :
+        type == 'supplement' ? ['volumeMl', 'milkType', 'formulaMl', 'expressedMl', 'note'] :
+        type == 'weight' ? ['weightGrams'] :
+        type == 'other' ? ['note', 'eventEndTime'] :
+        type == 'calendar' ? ['title', 'note', 'eventEndTime'] :
+        ['breast', 'volumeMl', 'note', 'pumpDevice']
+      );
+    }
+
+    function validDiaper(entry) {
+      return 'emptyDiaper' in entry
+        ? entry.emptyDiaper == true && !entry.keys().hasAny(['pee', 'poo'])
+        : entry.keys().hasAny(['pee', 'poo'])
+        && validAmount(entry.get('pee', 'small'))
+        && validAmount(entry.get('poo', 'small'));
+    }
+
+    function validMinutes(minutes) {
+      return minutes is int && minutes > 0;
+    }
+
+    function validVolume(volume) {
+      return volume is number && volume >= 0 && volume - volume == 0;
+    }
+
+    function validDetails(entry) {
+      return entry.type == 'diaper' ? validDiaper(entry)
+        : entry.type == 'weight' ? entry.weightGrams is int && entry.weightGrams > 0
+        : entry.type in ['other', 'calendar'] ? entry.eventTime is timestamp && entry.get('note', '') is string
+          && (entry.type != 'calendar' || (entry.title is string && entry.title.size() <= 120
+            && entry.title.matches('.*[^\\s].*') && !entry.title.matches('.*[[:cntrl:]].*')))
+          && (!('eventEndTime' in entry)
+            || (entry.eventEndTime is timestamp && entry.eventEndTime > entry.eventTime))
+        : entry.get('note', '') is string && (
+          entry.type == 'breastfeeding' ? (
+            validMinutes(entry.get('leftMinutes', 1))
+            && validMinutes(entry.get('rightMinutes', 1))
+            && entry.get('weightDifferenceGrams', 0) is int
+          ) : validVolume(entry.get('volumeMl', 0)) && (
+            entry.type == 'supplement'
+              ? entry.get('milkType', 'expressed') in ['expressed', 'formula']
+                && validVolume(entry.get('formulaMl', 0))
+                && validVolume(entry.get('expressedMl', 0))
+                && (!entry.keys().hasAny(['formulaMl', 'expressedMl']) || !entry.keys().hasAny(['volumeMl', 'milkType']))
+              : entry.get('breast', 'left') in ['left', 'right', 'both']
+                && entry.get('pumpDevice', 'unspecified') in ['medela', 'canpol', 'unspecified']
+          )
+        );
+    }
+
+    function validEntry(entry, requireTime) {
+      return entry.type in ['diaper', 'breastfeeding', 'supplement', 'pumping', 'weight', 'other', 'calendar']
+        && entry.eventDate is string
+        && entry.eventDate.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && (requireTime || 'eventTime' in entry ? entry.eventTime is timestamp : true)
+        && validDetails(entry);
+    }
+
+    function validUpdate(before, after) {
+      let changed = after.diff(before).affectedKeys();
+      return after.type == before.type
+        && changed.hasOnly(entryFields(after.type).concat(['lastEditedBy']))
+        && (!changed.hasAny(['lastEditedBy']) || after.get('lastEditedBy', '') == request.auth.uid)
+        && validEntry(after, 'eventTime' in before);
+    }
+
+    match /journalMembership/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.journalId is string
+        && (
+          (request.resource.data.keys().hasOnly(['journalId'])
+            && request.resource.data.journalId == uid
+            && !exists(journalPath(uid))
+            && getAfter(journalPath(uid)).data.members == [uid])
+          || (request.resource.data.keys().hasOnly(['journalId', 'inviteCode'])
+            && acceptsInvite(request.resource.data.journalId, request.resource.data.inviteCode))
+        );
+    }
+
+    match /journalInvites/{code} {
+      allow get: if request.auth != null && inviteIsLive(resource.data);
+      allow create: if request.auth != null && validCode(code)
+        && request.resource.data.keys().hasOnly(['journalId', 'createdAt'])
+        && request.resource.data.createdAt == request.time
+        && get(journalPath(request.resource.data.journalId)).data.members == [request.auth.uid]
+        && !('demoSeedDay' in get(journalPath(request.resource.data.journalId)).data);
+      allow delete: if request.auth != null && acceptsInvite(resource.data.journalId, code);
+    }
+
+    match /journals/{journalId} {
+      allow get: if isMember(journalId);
+      allow create: if request.auth != null && request.auth.uid == journalId
+        && request.resource.data.keys().hasOnly(['zoneId', 'members', 'childName', 'birthDate', 'childSex', 'birthWeightGrams', 'demoSeedDay'])
+        && request.resource.data.zoneId is string
+        && request.resource.data.zoneId.size() > 0
+        && request.resource.data.zoneId.size() <= 80
+        && request.resource.data.members == [request.auth.uid]
+        && validProfile(request.resource.data)
+        && (!('demoSeedDay' in request.resource.data) || request.resource.data.demoSeedDay == 0)
+        && !exists(membershipPath(request.auth.uid))
+        && getAfter(membershipPath(request.auth.uid)).data.journalId == journalId;
+      allow update: if request.auth != null && (
+        (isMember(journalId) && !('demoSeedDay' in resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['childName', 'birthDate', 'childSex', 'birthWeightGrams'])
+          && validProfile(request.resource.data))
+        || (request.auth.uid == journalId && 'demoSeedDay' in resource.data
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['demoSeedDay'])
+          && (resource.data.demoSeedDay == 56 && !('demoSeedDay' in request.resource.data)
+            || resource.data.demoSeedDay < 56 && request.resource.data.demoSeedDay == resource.data.demoSeedDay + 14))
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+          && acceptsInvite(journalId, getAfter(membershipPath(request.auth.uid)).data.inviteCode))
+      );
+
+      match /entries/{entryId} {
+        allow read: if isMember(journalId);
+        allow create: if isMember(journalId)
+          && validEntry(request.resource.data, true)
+          && request.resource.data.keys().hasOnly(entryFields(request.resource.data.type).concat(['lastEditedBy']))
+          && request.resource.data.get('lastEditedBy', request.auth.uid) == request.auth.uid;
+        allow update: if isMember(journalId) && validUpdate(resource.data, request.resource.data);
+        allow delete: if isMember(journalId);
+      }
+    }
+  }
+}
